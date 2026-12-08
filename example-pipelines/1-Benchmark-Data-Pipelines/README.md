@@ -23,19 +23,20 @@ This example contains the artificial benchmark dataset, `raw_data.csv`, and two 
 
 This pipeline transforms the original records and then evaluates the result against the ingested source data. Its stages are:
 
-**File Extraction → De-identification → Anonymization (Age & Admission date) → Evaluations (Statistical , Utility & Privacy)**
+**File Extraction → De-identification → Train/test split → Anonymization (Age & Admission date) → Evaluations (Statistical, Utility & Privacy)**
 
 | Step | Component | Configuration and purpose |
 |---|---|---|
-| 1 | **File Extraction** | Ingest `raw.csv` and write a Parquet dataset for subsequent components. |
+| 1 | **File Extraction** | Ingest `raw_data.csv` and write a Parquet dataset for subsequent components. |
 | 2 | **De-identification** | Remove the direct-identifier columns `Patient_ID`, `Full_Name`, `Email`, and `Phone`. |
-| 3 | **Anonymization: Age** | Generalize the quasi-identifier `Age` into **10-year intervals** (`interval = 10`). |
-| 4 | **Anonymization: Admission_Date** | Generalize the quasi-identifier `Admission_Date` to **year precision** (`strategy = date`, `precision = year`). |
-| 5 | **Statistical Fidelity Evaluation** | Compare the original and anonymized datasets to assess how well the transformation preserves their statistical properties. |
-| 6 | **ML Utility Evaluation** | Assess whether the anonymized data retains predictive value for `Outcome`, using the settings below. |
-| 7 | **K-Anonymity** | Evaluate the anonymized data using the four selected quasi-identifiers with `expected K = 5`. |
-| 8 | **L-Diversity** | Evaluate the diversity of `Diagnosis` within groups defined by the same four quasi-identifiers, with `expected L = 2`. |
-| 9 | **T-Closeness** | Compare each group's `Diagnosis` distribution with the overall distribution, using the same four quasi-identifiers and `expected T = 0.2`. |
+| 3 | **Train/test split** | Keep 30 % of the records as a held-out real test set for the utility evaluation (`train_size = 0.7`, `seed = 42`, stratified on `Outcome`). The steps below work on the other 70 %. |
+| 4 | **Anonymization: Age** | Generalize the quasi-identifier `Age` into **10-year intervals** (`interval = 10`). |
+| 5 | **Anonymization: Admission_Date** | Generalize the quasi-identifier `Admission_Date` to **year precision** (`strategy = date`, `precision = year`). |
+| 6 | **Statistical Fidelity Evaluation** | Compare the original and anonymized training records to assess how well the transformation preserves their statistical properties. |
+| 7 | **ML Utility Evaluation** | Assess whether the anonymized data retains predictive value for `Outcome`, using the settings below. |
+| 8 | **K-Anonymity** | Evaluate the anonymized data using the four selected quasi-identifiers with `expected K = 5`. |
+| 9 | **L-Diversity** | Evaluate the diversity of `Diagnosis` within groups defined by the same four quasi-identifiers, with `expected L = 2`. |
+| 10 | **T-Closeness** | Compare each group's `Diagnosis` distribution with the overall distribution, using the same four quasi-identifiers and `expected T = 0.2`. |
 
 ### ML Utility Settings
 
@@ -43,11 +44,11 @@ This pipeline transforms the original records and then evaluates the result agai
 |---|---|
 | Features | `Age`, `Gender`, `Marital_Status`, `Diagnosis`, `Treatment` |
 | Target | `Outcome` |
-| Model | `SVC` (support vector classifier) |
-| Training proportion | `0.7` |
+| Model | `RandomForestClassifier` (random forest) |
+| Training proportion | `0.7`, from the train/test split |
 | Metrics | `accuracy`, `f1`, `roc_auc` |
 
-The utility component trains a classifier using original data as a baseline and compares it with a classifier trained using the anonymized data; both are evaluated against held-out original data. The selected features and target must be present in both input datasets.
+The utility component trains a classifier on the original training records as a baseline and compares it with a classifier trained on the anonymized records. Both are evaluated against the held-out original records. The selected features and target must be present in both input datasets.
 
 ### Privacy Evaluation Settings
 
@@ -65,20 +66,19 @@ The thresholds are **configured evaluation criteria**, not claims that the pipel
 
 ## Benchmark Data Pipeline - Synthetic Data Generation
 
-This pipeline uses CTGAN to generate new artificial records from the de-identified benchmark data. It then compares the synthetic dataset with the original data for statistical fidelity, predictive utility, and privacy risk.
+This pipeline uses a variational autoencoder (VAE) to generate new artificial records from the de-identified benchmark data. It then compares the synthetic dataset with the original data for statistical fidelity, predictive utility, and privacy risk.
 
-**File Extraction → De-identification → CTGAN synthesis → Statistical fidelity, ML utility & Privacy evaluation**
+**File Extraction → De-identification → Train/test split → VAE synthesis → Statistical fidelity, ML utility & Privacy evaluation**
 
 | Step | Component | Configuration and purpose |
 |---|---|---|
-| 1 | **File Extraction** | Ingest `raw.csv` and write a Parquet dataset for subsequent components. |
+| 1 | **File Extraction** | Ingest `raw_data.csv` and write a Parquet dataset for subsequent components. |
 | 2 | **De-identification** | Remove `Patient_ID`, `Full_Name`, `Email`, and `Phone` before training the synthesizer. |
-| 3 | **CTGAN Synthesizer** | Train on the de-identified dataset and generate a synthetic dataset. The privacy-preserving output is available in CSV and Parquet formats. |
-| 4 | **Statistical Fidelity Evaluation** | Compare the original and synthetic datasets to assess how well their statistical properties agree. |
-| 5 | **ML Utility Evaluation** | Compare predictive performance using the original-data baseline and the synthetic dataset, with the same features, target, model, split, and metrics as in the anonymization pipeline. |
-| 6 | **Attribute Inference Attack** | Assess how well `Diagnosis` can be inferred using the specified quasi-identifiers and a `random_forest` attack model. |
-| 7 | **Record Linkage Attack** | Evaluate whether synthetic records can be linked to original records using the same quasi-identifiers. |
-| 8 | **Distance to Closest Real Record** | Measure how close synthetic records are to records in the original dataset. |
+| 3 | **Train/test split** | Keep 30 % of the records as a held-out real test set (`train_size = 0.7`, `seed = 42`, stratified on `Outcome`). The synthesizer never sees these records. |
+| 4 | **VAE Synthesizer** | Train on the other 70 % (`epochs = 300`, `batch_size = 64`) and generate a synthetic dataset. The output is available in CSV and Parquet formats. |
+| 5 | **Statistical Fidelity Evaluation** | Compare the original training records and the synthetic dataset to assess how well their statistical properties agree. |
+| 6 | **ML Utility Evaluation** | Compare predictive performance of a model trained on the original training records with one trained on the synthetic dataset, both tested on the held-out records. |
+| 7 | **Privacy Evaluation** | Run singling-out, linkability and attribute inference attacks (Anonymeter) against the synthetic dataset, using the held-out records as the control set. |
 
 ### ML Utility Settings
 
@@ -87,19 +87,19 @@ This pipeline uses CTGAN to generate new artificial records from the de-identifi
 | Features | `Age`, `Gender`, `Marital_Status`, `Diagnosis`, `Treatment` |
 | Target | `Outcome` |
 | Model | `SVC` (support vector classifier) |
-| Training proportion | `0.7` |
+| Training proportion | `0.7`, from the train/test split |
 | Metrics | `accuracy`, `f1`, `roc_auc` |
 
 The utility evaluation compares **Train on Real, Test on Real (TRTR)** with **Train on Synthetic, Test on Real (TSTR)**. Both modes use held-out original records for testing.
 
 ### Privacy Evaluation Settings
 
-The privacy evaluations compare the original and synthetic datasets. Attribute inference and record linkage use the quasi-identifiers `Age`, `Gender`, `Marital_Status`, and `Admission_Date`.
-
-| Evaluation | Configuration |
+| Parameter | Value |
 |---|---|
-| **Attribute Inference Attack** | Quasi-identifiers: `Age`, `Gender`, `Marital_Status`, `Admission_Date`; sensitive attribute: `Diagnosis`; attack model: `random_forest`. |
-| **Record Linkage Attack** | Quasi-identifiers: `Age`, `Gender`, `Marital_Status`, `Admission_Date`. |
-| **Distance to Closest Real Record** | Original dataset and synthetic dataset; no additional component-specific parameters. |
+| Quasi-identifiers | `Age`, `Gender`, `Marital_Status`, `Admission_Date` |
+| Sensitive attribute | `Diagnosis` |
+| Linkability auxiliary columns | `Age`, `Gender` and `Marital_Status`, `Admission_Date` |
 
-Review all three results together. Synthetic generation alone does not establish that the resulting records are sufficiently private for release.
+For each attack, the result gives the attack's success rate on the synthetic data, the success rate of a naive baseline guess, and the privacy risk estimated with the held-out control records. A risk of zero with an attack that did not beat the baseline is reported as inconclusive, not as evidence of no risk. Synthetic generation alone does not establish that the resulting records are sufficiently private for release.
+
+Earlier versions of this example ran separate record linkage, attribute inference, distance to closest record, data quality and overfitting steps. Those components were replaced by the privacy evaluation above and are no longer part of the application.

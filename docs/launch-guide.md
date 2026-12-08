@@ -26,10 +26,12 @@ If you saved the JAR elsewhere, replace `Downloads` with the path to that folder
 
 ### 1. Create and Start the PostgreSQL Container
 
-Run this command once to create the database container:
+Choose a password for the database, using letters and digits only. In the commands of this guide, replace `YOUR_DB_PASSWORD` with it.
+
+Run this command once to create the database container. It only accepts connections from your own computer:
 
 ```bash
-docker run -d --name insafedare-postgres -p 5433:5432 -e POSTGRES_DB=sirius-web-db -e POSTGRES_USER=dbuser -e POSTGRES_PASSWORD=dbpwd -v insafedare-pg-data:/var/lib/postgresql/data postgres:16
+docker run -d --name insafedare-postgres -p 127.0.0.1:5433:5432 -e POSTGRES_DB=sirius-web-db -e POSTGRES_USER=dbuser -e POSTGRES_PASSWORD=YOUR_DB_PASSWORD -v insafedare-pg-data:/var/lib/postgresql/data postgres:16
 ```
 
 Verify that PostgreSQL is ready:
@@ -45,7 +47,7 @@ The response should say that PostgreSQL is **accepting connections**.
 From the folder containing the JAR, run:
 
 ```bash
-java -jar insafedare-web-application-v9.jar
+java -jar insafedare-web-application-v9.jar --spring.datasource.password=YOUR_DB_PASSWORD
 ```
 
 Keep the terminal open while using the application. Once startup is complete, open <http://localhost:8080> in your browser.
@@ -61,10 +63,29 @@ docker start insafedare-postgres
 From the folder containing the JAR, launch the application:
 
 ```bash
-java -jar insafedare-web-application-v9.jar
+java -jar insafedare-web-application-v9.jar --spring.datasource.password=YOUR_DB_PASSWORD
 ```
 
 Open <http://localhost:8080> in your browser.
+
+## Container Created With an Earlier Version of This Guide
+
+Earlier versions of this guide created the container with the password `dbpwd` and let other computers on your network connect to it. Your data is kept in the `insafedare-pg-data` volume, so you can recreate the container without losing it.
+
+Remove the container and create it again, bound to your own computer:
+
+```bash
+docker rm -f insafedare-postgres
+docker run -d --name insafedare-postgres -p 127.0.0.1:5433:5432 -e POSTGRES_DB=sirius-web-db -e POSTGRES_USER=dbuser -e POSTGRES_PASSWORD=dbpwd -v insafedare-pg-data:/var/lib/postgresql/data postgres:16
+```
+
+The existing volume keeps its old password, so change it to your own:
+
+```bash
+docker exec insafedare-postgres psql -U dbuser -d sirius-web-db -c "ALTER USER dbuser PASSWORD 'YOUR_DB_PASSWORD'"
+```
+
+From then on, launch the application with `--spring.datasource.password=YOUR_DB_PASSWORD` as shown above.
 
 ## Stop the Application
 
